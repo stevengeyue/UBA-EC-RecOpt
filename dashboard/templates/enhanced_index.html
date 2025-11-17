@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>电商推荐系统仪表盘</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .metric-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 10px;
+            padding: 20px;
+            color: white;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .algorithm-card {
+            border-left: 4px solid #667eea;
+            background: #f8f9fa;
+            transition: all 0.3s ease;
+        }
+        .algorithm-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        }
+        .feedback-item {
+            border-left: 3px solid #28a745;
+            background: #f8fff9;
+        }
+        .negative-feedback {
+            border-left-color: #dc3545;
+            background: #fff5f5;
+        }
+        .chart-container {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            min-height: 700px;
+            width: 100%;
+            position: relative;
+            z-index: 1;
+        }
+        
+        .chart-container > div {
+            position: relative;
+            z-index: 2;
+        }
+        
+        .js-plotly-plot .plotly .svg-container {
+            position: relative;
+            z-index: 3;
+        }
+        
+        .js-plotly-plot .plotly [role="graphics-symbol"],
+        .js-plotly-plot .plotly [role="img"] {
+            pointer-events: none;
+        }
+        
+        .js-plotly-plot .plotly .user-select-none {
+            position: relative !important;
+            z-index: 1 !important;
+        }
+        
+        #algorithmComparisonChart rect[width="285"][height="87"]:not([fill*="rgb"]) {
+            display: none !important;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <nav class="bg-white shadow-lg">
+        <div class="max-w-7xl mx-auto px-4">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center">
+                    <h1 class="text-xl font-bold text-gray-800">电商推荐系统</h1>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <span id="connectionStatus" class="text-sm px-3 py-1 rounded-full bg-red-100 text-red-800">
+                        未连接
+                    </span>
+                    <span class="text-sm text-gray-600" id="currentTime"></span>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="max-w-7xl mx-auto py-6 px-4">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+            <div class="metric-card">
+                <div class="text-sm opacity-90">总用户数</div>
+                <div class="text-2xl font-bold" id="totalUsers">0</div>
+            </div>
+            <div class="metric-card">
+                <div class="text-sm opacity-90">今日浏览量</div>
+                <div class="text-2xl font-bold" id="todayViews">0</div>
+            </div>
+            <div class="metric-card">
+                <div class="text-sm opacity-90">点击率(CTR)</div>
+                <div class="text-2xl font-bold" id="ctr">0%</div>
+            </div>
+            <div class="metric-card">
+                <div class="text-sm opacity-90">转化率</div>
+                <div class="text-2xl font-bold" id="conversionRate">0%</div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+            <div class="chart-container">
+                <div id="algorithmComparisonChart" style="height: 450px; width: 100%;"></div>
+            </div>
+            
+            <div class="chart-container">
+                <h3 class="text-lg font-semibold mb-4">算法权重管理</h3>
+                <div class="space-y-4">
+                    <div class="algorithm-card p-4">
+                        <div class="flex justify-between items-center">
+                            <span class="font-medium">协同过滤算法</span>
+                            <span class="text-blue-600 font-bold" id="weightCF">40%</span>
+                        </div>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
+                            <div class="bg-blue-600 h-2 rounded-full" id="progressCF" style="width: 40%"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="algorithm-card p-4">
+                        <div class="flex justify-between items-center">
+                            <span class="font-medium">内容推荐算法</span>
+                            <span class="text-green-600 font-bold" id="weightCB">30%</span>
+                        </div>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
+                            <div class="bg-green-600 h-2 rounded-full" id="progressCB" style="width: 30%"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="algorithm-card p-4">
+                        <div class="flex justify-between items-center">
+                            <span class="font-medium">混合推荐算法</span>
+                            <span class="text-purple-600 font-bold" id="weightHybrid">20%</span>
+                        </div>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
+                            <div class="bg-purple-600 h-2 rounded-full" id="progressHybrid" style="width: 20%"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="algorithm-card p-4">
+                        <div class="flex justify-between items-center">
+                            <span class="font-medium">实时推荐算法</span>
+                            <span class="text-orange-600 font-bold" id="weightRealTime">10%</span>
+                        </div>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
+                            <div class="bg-orange-600 h-2 rounded-full" id="progressRealTime" style="width: 10%"></div>
+                        </div>
+                    </div>
+                    
+                    <button onclick="resetWeights()" class="w-full bg-gray-200 text-gray-700 py-2 px-4 rounded hover:bg-gray-300 transition">
+                        重置算法权重
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 用户反馈界面 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- 反馈提交 -->
+            <div class="chart-container">
+                <h3 class="text-lg font-semibold mb-4">用户反馈提交</h3>
+                <form id="feedbackForm" class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">用户ID</label>
+                        <input type="text" id="userId" class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2" 
+                               value="user_001" required>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">商品ID</label>
+                        <input type="text" id="productId" class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2" 
+                               value="product_001" required>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">推荐算法</label>
+                        <select id="algorithm" class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2">
+                            <option value="collaborative_filtering">协同过滤</option>
+                            <option value="content_based">内容推荐</option>
+                            <option value="hybrid">混合推荐</option>
+                            <option value="real_time">实时推荐</option>
+                        </select>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">反馈类型</label>
+                        <select id="feedbackType" class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2">
+                            <option value="explicit">显式反馈（评分）</option>
+                            <option value="implicit">隐式反馈（点击/购买）</option>
+                            <option value="negative">负面反馈（不感兴趣）</option>
+                        </select>
+                    </div>
+                    
+                    <div id="ratingSection">
+                        <label class="block text-sm font-medium text-gray-700">评分 (1-5)</label>
+                        <input type="number" id="rating" min="1" max="5" class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2" 
+                               value="4">
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">评论</label>
+                        <textarea id="comment" class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2" 
+                                  placeholder="请输入您的反馈..."></textarea>
+                    </div>
+                    
+                    <button type="submit" class="w-full bg-blue-600 text-white py-2 px-4 rounded hover:bg-blue-700 transition">
+                        提交反馈
+                    </button>
+                </form>
+            </div>
+
+            <!-- 反馈统计 -->
+            <div class="chart-container">
+                <h3 class="text-lg font-semibold mb-4">反馈统计</h3>
+                <div class="space-y-4">
+                    <div class="flex justify-between">
+                        <span>总反馈数:</span>
+                        <span class="font-bold" id="totalFeedback">0</span>
+                    </div>
+                    <div>
+                        <span class="block mb-2">反馈类型分布:</span>
+                        <div id="typeDistribution" class="text-sm"></div>
+                    </div>
+                    <div>
+                        <span class="block mb-2">评分分布:</span>
+                        <div id="ratingDistribution" class="text-sm"></div>
+                    </div>
+                    <div>
+                        <span class="block mb-2">算法分布:</span>
+                        <div id="algorithmDistribution" class="text-sm"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 实时反馈流 -->
+            <div class="chart-container">
+                <h3 class="text-lg font-semibold mb-4">实时反馈流</h3>
+                <div id="realtimeFeedback" class="space-y-2 max-h-64 overflow-y-auto">
+                    <div class="text-center text-gray-500">等待反馈数据...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Socket.IO 连接
+        const socket = io();
+        
+        // 连接状态管理
+        socket.on('connect', function() {
+            document.getElementById('connectionStatus').textContent = '已连接';
+            document.getElementById('connectionStatus').className = 'text-sm px-3 py-1 rounded-full bg-green-100 text-green-800';
+        });
+        
+        socket.on('disconnect', function() {
+            document.getElementById('connectionStatus').textContent = '未连接';
+            document.getElementById('connectionStatus').className = 'text-sm px-3 py-1 rounded-full bg-red-100 text-red-800';
+        });
+        
+        socket.on('realtime_data', function(data) {
+            updateRealtimeData(data);
+        });
+        
+        socket.on('new_feedback', function(data) {
+            addRealtimeFeedback(data);
+        });
+        
+        // 更新时间显示
+        function updateTime() {
+            const now = new Date();
+            document.getElementById('currentTime').textContent = 
+                now.toLocaleString('zh-CN');
+        }
+        setInterval(updateTime, 1000);
+        updateTime();
+        
+        // 更新核心指标
+        function updateCoreMetrics() {
+            fetch('/api/core_metrics')
+                .then(response => response.json())
+                .then(data => {
+                    document.getElementById('totalUsers').textContent = data.total_users;
+                    document.getElementById('todayViews').textContent = data.today_views;
+                    document.getElementById('ctr').textContent = (data.ctr * 100).toFixed(2) + '%';
+                    document.getElementById('conversionRate').textContent = (data.conversion_rate * 100).toFixed(2) + '%';
+                    
+                    // 更新算法权重
+                    updateAlgorithmWeights(data.algorithm_weights);
+                });
+        }
+        
+        // 更新算法权重显示
+        function updateAlgorithmWeights(weights) {
+            const algorithms = {
+                'collaborative_filtering': { element: 'weightCF', progress: 'progressCF', color: 'blue' },
+                'content_based': { element: 'weightCB', progress: 'progressCB', color: 'green' },
+                'hybrid': { element: 'weightHybrid', progress: 'progressHybrid', color: 'purple' },
+                'real_time': { element: 'weightRealTime', progress: 'progressRealTime', color: 'orange' }
+            };
+            
+            for (const [algo, config] of Object.entries(algorithms)) {
+                const weight = weights[algo] * 100;
+                document.getElementById(config.element).textContent = weight.toFixed(0) + '%';
+                document.getElementById(config.progress).style.width = weight + '%';
+            }
+        }
+        
+        // 更新算法对比图表
+        function updateAlgorithmComparisonChart() {
+            fetch('/api/algorithm_comparison')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.chart) {
+                        const chartData = JSON.parse(data.chart);
+                        Plotly.newPlot('algorithmComparisonChart', chartData.data, chartData.layout);
+                        
+                        // 移除覆盖图表的无障碍元素
+                        setTimeout(function() {
+                            // 只处理特定的覆盖元素，保留图表核心
+                            const problematicElements = document.querySelectorAll('#algorithmComparisonChart rect.bg');
+                            problematicElements.forEach(rect => {
+                                if (rect.getAttribute('width') === '285' && rect.getAttribute('height') === '87') {
+                                    rect.style.display = 'none';
+                                }
+                            });
+                            
+                            // 只隐藏明确是覆盖层的无障碍元素
+                            const overlayElements = document.querySelectorAll(
+                                '#algorithmComparisonChart rect:not([class*="plot"]):not([fill*="rgb"]), ' +
+                                '#algorithmComparisonChart [role="graphics-symbol"]:empty'
+                            );
+                            overlayElements.forEach(el => {
+                                if (el.tagName === 'RECT' && el.getAttribute('width') === '285') {
+                                    el.style.display = 'none';
+                                }
+                            });
+                        }, 500);
+                    }
+                });
+        }
+        
+        // 更新反馈统计
+        function updateFeedbackStats() {
+            fetch('/api/feedback_stats')
+                .then(response => response.json())
+                .then(data => {
+                    document.getElementById('totalFeedback').textContent = data.total_feedback || 0;
+                    
+                    // 更新分布显示
+                    updateDistribution('typeDistribution', data.type_distribution);
+                    updateDistribution('ratingDistribution', data.rating_distribution);
+                    updateDistribution('algorithmDistribution', data.algorithm_distribution);
+                });
+        }
+        
+        function updateDistribution(elementId, distribution) {
+            const element = document.getElementById(elementId);
+            if (distribution && Object.keys(distribution).length > 0) {
+                element.innerHTML = Object.entries(distribution)
+                    .map(([key, value]) => `<div class="flex justify-between"><span>${key}:</span><span>${value}</span></div>`)
+                    .join('');
+            } else {
+                element.innerHTML = '<div class="text-gray-500">暂无数据</div>';
+            }
+        }
+        
+        // 处理反馈提交
+        document.getElementById('feedbackForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const feedbackData = {
+                user_id: document.getElementById('userId').value,
+                product_id: document.getElementById('productId').value,
+                algorithm: document.getElementById('algorithm').value,
+                feedback_type: document.getElementById('feedbackType').value,
+                rating: parseInt(document.getElementById('rating').value),
+                comment: document.getElementById('comment').value,
+                session_id: 'session_' + Date.now(),
+                recommendation_id: 'rec_' + Date.now()
+            };
+            
+            fetch('/api/feedback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(feedbackData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    alert('反馈提交成功！');
+                    document.getElementById('feedbackForm').reset();
+                    updateAlgorithmWeights(data.updated_weights);
+                    updateFeedbackStats();
+                } else {
+                    alert('反馈提交失败: ' + data.message);
+                }
+            });
+        });
+        
+        // 重置算法权重
+        function resetWeights() {
+            if (confirm('确定要重置算法权重吗？')) {
+                fetch('/api/reset_weights', { method: 'POST' })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success) {
+                            updateAlgorithmWeights(data.weights);
+                            alert('算法权重已重置');
+                        }
+                    });
+            }
+        }
+        
+        // 添加实时反馈
+        function addRealtimeFeedback(data) {
+            const container = document.getElementById('realtimeFeedback');
+            const feedbackClass = data.feedback_type === 'negative' ? 'negative-feedback' : 'feedback-item';
+            
+            const feedbackElement = document.createElement('div');
+            feedbackElement.className = `p-2 rounded ${feedbackClass}`;
+            feedbackElement.innerHTML = `
+                <div class="flex justify-between text-sm">
+                    <span class="font-medium">用户 ${data.user_id}</span>
+                    <span class="text-gray-500">${new Date(data.timestamp).toLocaleTimeString()}</span>
+                </div>
+                <div class="text-xs text-gray-600">
+                    商品: ${data.product_id} | 类型: ${data.feedback_type}
+                    ${data.rating ? ' | 评分: ' + data.rating + '⭐' : ''}
+                </div>
+            `;
+            
+            container.insertBefore(feedbackElement, container.firstChild);
+            
+            // 限制显示数量
+            if (container.children.length > 10) {
+                container.removeChild(container.lastChild);
+            }
+        }
+        
+        // 更新实时数据
+        function updateRealtimeData(data) {
+            // 可以在这里添加实时数据的其他更新逻辑
+            console.log('收到实时数据:', data);
+        }
+        
+        // 反馈类型切换时显示/隐藏评分输入
+        document.getElementById('feedbackType').addEventListener('change', function() {
+            const ratingSection = document.getElementById('ratingSection');
+            if (this.value === 'explicit') {
+                ratingSection.style.display = 'block';
+            } else {
+                ratingSection.style.display = 'none';
+            }
+        });
+        
+        // 持续清理覆盖元素
+        function continuouslyCleanOverlayElements() {
+            // 只移除特定的覆盖元素，保留图表核心元素
+            const problematicRects = document.querySelectorAll('#algorithmComparisonChart rect.bg');
+            problematicRects.forEach(rect => {
+                if (rect.getAttribute('width') === '285' && rect.getAttribute('height') === '87') {
+                    rect.style.display = 'none';
+                }
+            });
+            
+            // 只处理明确是覆盖层的元素
+            const accessibilityOverlays = document.querySelectorAll(
+                '#algorithmComparisonChart rect[fill="none"][stroke="none"], ' +
+                '#algorithmComparisonChart [role="graphics-symbol"]:not([class*="plot"]), ' +
+                '#algorithmComparisonChart [role="img"]:not([class*="plot"])'
+            );
+            
+            accessibilityOverlays.forEach(el => {
+                if (el.tagName === 'RECT' && el.getAttribute('width') === '285' && el.getAttribute('height') === '87') {
+                    el.style.display = 'none';
+                } else if (!el.classList.contains('plot') && !el.classList.contains('svg-container')) {
+                    el.style.pointerEvents = 'none';
+                }
+            });
+        }
+        
+        // 初始化页面
+        updateCoreMetrics();
+        updateAlgorithmComparisonChart();
+        updateFeedbackStats();
+        
+        // 定时刷新数据
+        setInterval(updateCoreMetrics, 5000);
+        setInterval(updateAlgorithmComparisonChart, 10000);
+        setInterval(updateFeedbackStats, 5000);
+        
+        // 持续清理覆盖元素（高频）
+        setInterval(continuouslyCleanOverlayElements, 100);
+    </script>
+</body>
+</html>
